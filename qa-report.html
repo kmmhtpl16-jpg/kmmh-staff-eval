@@ -463,6 +463,39 @@ async function doCp(s){
   }catch(e){ document.getElementById('cpErr').textContent=e.message; }
 }
 
+/* ── บันทึกรายวัน: จุดเช็กกดกี่โมง เขียนว่าอะไร · รายงานกี่เรื่อง (ฝ่ายบุคคล/เจ้าของ) ── */
+let DAYS=null, DAYS_KEY='', DAYS_AT=0, DAYS_LOADING=false;
+async function loadDays(){
+  if(DAYS_LOADING) return; DAYS_LOADING=true;
+  const m = MONTH;
+  try{
+    const r = await rpc('qa_days', {p_pin:PIN, p_month:m});
+    DAYS = (r && r.ok) ? (r.rows||[]) : {error:(r && r.error) || 'โหลดไม่สำเร็จ'};
+  }catch(e){ DAYS = {error:e.message}; }
+  DAYS_KEY=m; DAYS_AT=Date.now(); DAYS_LOADING=false;
+  if(m!==MONTH){ loadDays(); return; }
+  const el=document.getElementById('daysCard'); if(el) el.innerHTML=daysHtml();
+}
+function daysCell(day, cps, slot){
+  const c=(cps||[]).find(x=>x.slot===slot);
+  if(c) return `<span style="color:var(--good)">✅ ${esc(c.at)}</span>${c.note?`<br><span class="note">${esc(c.note)}</span>`:''}`;
+  if(day.closed) return '<span class="note">ร้านปิด</span>';
+  if(!day.scanned) return '<span class="note">ไม่มีสแกนนิ้ว</span>';
+  if(day.day===D.today) return '<span class="note">ยังไม่ลง</span>';
+  return '<b style="color:var(--bad)">❌ ขาด</b>';
+}
+function daysHtml(){
+  if(DAYS_KEY!==MONTH || Date.now()-DAYS_AT>300000){ setTimeout(loadDays,0); }
+  const head=`<h2>บันทึกรายวัน · ${monthLabel(MONTH)}</h2>`;
+  if(DAYS===null || DAYS_KEY!==MONTH) return head+'<p class="note">กำลังโหลด…</p>';
+  if(DAYS.error) return head+`<div class="box warn">${esc(DAYS.error)}</div>`;
+  if(!DAYS.length) return head+'<p class="note">ยังไม่มีวันที่นับในเดือนนี้ (ก่อนวันเริ่มนับจุดเช็ก)</p>';
+  return head+`<p class="note">เวลาที่${esc(D.checker)}กดลงจุดเช็ก และหมายเหตุที่เขียน · เรียงวันล่าสุดก่อน</p>
+    <table><tr><th>วัน</th><th>ก่อนพักเที่ยง</th><th>ก่อนเลิกงาน</th><th>รายงานที่ส่ง</th></tr>
+    ${DAYS.map(d=>`<tr><td>${thD(d.day)}</td><td>${daysCell(d,d.cps,'ก่อนพักเที่ยง')}</td><td>${daysCell(d,d.cps,'ก่อนเลิกงาน')}</td><td>${d.reports||0}</td></tr>`).join('')}
+    </table>`;
+}
+
 /* ── สรุปเดือน (ฝ่ายบุคคล/เจ้าของ) ── */
 function viewSummary(){
   const s = D.summary||{}, miss = s.cp_missing||[];
@@ -482,6 +515,7 @@ function viewSummary(){
     ${miss.length?`<div class="box warn"><b>จุดเช็กที่ขาด</b><br>${miss.map(m=>thD(m.day)+' '+m.slot).join(' · ')}</div>`:''}
     ${Object.keys(by).length?`<p class="note">สถานะรายงานเดือนนี้: ${Object.entries(by).map(([k,v])=>k+' '+v).join(' · ')}</p>`:''}
   </div>
+  <div class="card" id="daysCard">${daysHtml()}</div>
   <div class="card"><h2>ใช้เลือกระดับขั้นงานตรวจสอบคุณภาพ</h2>
     <p class="note">ตัวเลขด้านบนเป็นหลักฐาน เจ้าของเป็นคนเลือกระดับในกระดานคะแนน</p>
     <table><tr><th>ระดับ</th><th>ได้เมื่อ</th><th>ค่าเหนื่อย</th></tr>
