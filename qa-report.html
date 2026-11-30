@@ -133,7 +133,20 @@ const TH_MS = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','ม
 /* คำที่บรรยายตัวคน มากกว่าบรรยายงาน — เตือนให้เขียนใหม่ (ไม่บล็อก) */
 const PERSON_WORDS = ['ไม่ใส่ใจ','ขี้เกียจ','มักง่าย','อีกแล้ว','บอกแล้วไม่ฟัง','ไม่สนใจ','ชอบ','นิสัย','เป็นประจำ','ไม่รับผิดชอบ'];
 const STATUS_PILL = {'รอฝ่ายบุคคล':'warn','ตีกลับ':'bad','แจ้งให้รู้แล้ว':'blue','บันทึกในประวัติแล้ว':'bad',
-  'ตั้งเป็นกติกาใหม่':'good','ไม่นับ':'', 'ฝ่ายบุคคลรับเรื่องแล้ว':'blue'};
+  'ตั้งเป็นกติกาใหม่':'good','ไม่นับ':'', 'ฝ่ายบุคคลรับเรื่องแล้ว':'blue',
+  'รับทราบและดำเนินการแล้ว':'good','รอตรวจสอบเพิ่มเติม':'warn','ตรวจสอบแล้วไม่ถูกต้อง':'bad','อื่นๆ':'blue'};
+/* ผลที่ฝ่ายบุคคลเลือกได้ (เจ้าของกำหนด 30 พ.ย. 69) · ค่า = คำที่เก็บในระบบ · label = คำบนปุ่ม */
+const DECIDE_OPTS = [
+  {st:'รับทราบและดำเนินการแล้ว', label:'รับทราบและดำเนินการแล้ว', need:false,
+   help:'ฝ่ายบุคคลรับเรื่องและจัดการแล้ว เช่น แจ้งคนที่ทำงานนั้นให้รู้ · เขียนว่าทำอะไรไป (ถ้ามี)'},
+  {st:'รอตรวจสอบเพิ่มเติม', label:'ต้องการเวลาตรวจสอบเพิ่มเติม', need:false,
+   help:'ยังตัดสินไม่ได้ รายงานจะยังอยู่ในแท็บ "รอดู" จนกว่าจะเลือกผลอื่น · เขียนว่าจะตรวจอะไรเพิ่ม (ถ้ามี)'},
+  {st:'ตรวจสอบแล้วไม่ถูกต้อง', label:'ตรวจสอบแล้วไม่ถูกต้อง', need:true,
+   help:'ตรวจแล้วเรื่องที่รายงานไม่ตรงกับความจริง · ต้องเขียนว่าไม่ถูกต้องตรงไหน'},
+  {st:'อื่นๆ', label:'อื่นๆ ระบุ', need:true,
+   help:'ผลที่ไม่ตรงกับ 3 ข้อแรก · ต้องระบุ'}
+];
+const PENDING_ST = ['รอฝ่ายบุคคล','รอตรวจสอบเพิ่มเติม'];
 
 let PIN='', D=null, MONTH='', TAB='', FORM=null, SEEN_PENDING=null, SEEN_BACK=null, POLL=null;
 
@@ -253,7 +266,7 @@ function renderView(){
   if(TAB==='report') v.innerHTML = viewForm();
   else if(TAB==='cp') v.innerHTML = viewCheckpoint();
   else if(TAB==='mine') v.innerHTML = viewList(D.reports, 'รายงานของฉัน');
-  else if(TAB==='pending') v.innerHTML = viewList(D.reports.filter(r=>r.status==='รอฝ่ายบุคคล'), 'รอฝ่ายบุคคลดู', true);
+  else if(TAB==='pending') v.innerHTML = viewList(D.reports.filter(r=>PENDING_ST.includes(r.status)), 'รอฝ่ายบุคคลดู', true);
   else if(TAB==='all') v.innerHTML = monthBar() + viewList(D.reports.filter(r=>toBkkMonth(r.happened_at)===MONTH), 'รายงานเดือน '+monthLabel(MONTH));
   else if(TAB==='summary') v.innerHTML = monthBar() + viewSummary();
   else if(TAB==='spot') v.innerHTML = monthBar() + viewSpot();
@@ -319,7 +332,7 @@ function bindForm(){
 function checkWords(){
   const t=(document.getElementById('fWhat')||{}).value||''; const hit=PERSON_WORDS.filter(w=>t.includes(w));
   const box=document.getElementById('wordWarn'); if(!box) return;
-  if(hit.length){ box.classList.remove('hide'); box.textContent='มีคำที่บรรยายตัวคน ('+hit.join(', ')+') ลองเขียนเฉพาะสิ่งที่เกิดขึ้นกับงาน ฝ่ายบุคคลอาจตีกลับรายงานที่บรรยายตัวคน'; }
+  if(hit.length){ box.classList.remove('hide'); box.textContent='มีคำที่บรรยายตัวคน ('+hit.join(', ')+') ลองเขียนเฉพาะสิ่งที่เกิดขึ้นกับงาน'; }
   else box.classList.add('hide');
 }
 function setUnknown(){ document.getElementById('fPerson').value='ไม่ทราบ'; }
@@ -393,31 +406,21 @@ function repCard(r, decide){
   </div>`;
 }
 function decideButtons(r){
-  const isNew = !r.rule_id;
-  return `<div class="act">
-    ${isNew?`<button onclick="decide(${r.id},'ตั้งเป็นกติกาใหม่')">ตั้งเป็นกติกาใหม่</button>`:''}
-    <button onclick="decide(${r.id},'แจ้งให้รู้แล้ว')">${isNew?'แจ้งให้รู้ ไม่ตั้งกติกา':'ครั้งแรก · แจ้งให้รู้'}</button>
-    ${isNew?'':`<button onclick="decide(${r.id},'บันทึกในประวัติแล้ว')">ซ้ำ · บันทึกในประวัติ</button>`}
-    <button onclick="decide(${r.id},'ไม่นับ')">ไม่นับ</button>
-    <button onclick="decide(${r.id},'ตีกลับ')">ตีกลับให้แก้</button>
-  </div>`;
+  if(!PENDING_ST.includes(r.status)) return '';
+  return `<div class="act">${DECIDE_OPTS.filter(o=>!(o.st==='รอตรวจสอบเพิ่มเติม' && r.status==='รอตรวจสอบเพิ่มเติม'))
+    .map(o=>`<button onclick="decide(${r.id},${DECIDE_OPTS.indexOf(o)})">${esc(o.label)}</button>`).join('')}</div>`;
 }
-const DECIDE_HELP = {
-  'แจ้งให้รู้แล้ว':'บอกคนที่ทำงานนั้นให้รู้ ไม่มีผลกับประวัติ',
-  'บันทึกในประวัติแล้ว':'เรื่องเดิมซ้ำหลังเคยแจ้งแล้ว · อย่าลืมลงเคสในกระดานคะแนนด้วย',
-  'ตั้งเป็นกติกาใหม่':'เรื่องใหม่ครั้งแรกไม่นับใคร · พิมพ์กติกาที่จะประกาศ แล้วบอกทุกคนก่อนเริ่มใช้',
-  'ไม่นับ':'เช่น หลายคนพลาดเรื่องเดียวกัน หรือไม่ใช่ปัญหาจริง · ต้องเขียนเหตุผล',
-  'ตีกลับ':'ให้คนส่งแก้รายงาน เช่น มีคำบรรยายตัวคน หรือข้อมูลไม่พอ · ต้องเขียนเหตุผล (คนส่งจะเห็น)'
-};
-function decide(id, st){
-  openModal(`<h2>${esc(st)} · #${id}</h2><p class="note">${DECIDE_HELP[st]}</p>
-    ${st==='ตั้งเป็นกติกาใหม่'?`<label>กติกาใหม่</label><textarea id="dRule" placeholder="เช่น ตอบลูกค้าในแชทภายในวันเดียวกัน"></textarea>`:''}
-    <label>หมายเหตุ ${st==='ไม่นับ'||st==='ตีกลับ'?'<small>(ต้องมี)</small>':'<small>(ถ้ามี)</small>'}</label>
+function decide(id, i){
+  const o = DECIDE_OPTS[i]; if(!o) return;
+  openModal(`<h2>${esc(o.label)} · #${id}</h2><p class="note">${esc(o.help)}</p>
+    <label>${o.st==='อื่นๆ'?'ระบุ':'หมายเหตุ'} ${o.need?'<small>(ต้องมี)</small>':'<small>(ถ้ามี)</small>'}</label>
     <textarea id="dNote"></textarea><div class="err" id="dErr"></div>
-    <div style="display:flex;gap:8px;margin-top:12px"><button class="primary" id="dOk" onclick="doDecide(${id},'${st}')">ยืนยัน</button><button onclick="closeModal()">ยกเลิก</button></div>`);
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="primary" id="dOk" onclick="doDecide(${id},${i})">ยืนยัน</button><button onclick="closeModal()">ยกเลิก</button></div>`);
 }
-async function doDecide(id, st){
-  const note=document.getElementById('dNote').value, rule=(document.getElementById('dRule')||{}).value||null;
+async function doDecide(id, i){
+  const o = DECIDE_OPTS[i]; if(!o) return; const st = o.st;
+  const note=document.getElementById('dNote').value, rule=null; /* ไม่ใช้แล้ว ส่งไว้ให้ตรงกับฟังก์ชันเดิม */
+  if(o.need && note.trim().length < 5){ document.getElementById('dErr').textContent = 'เขียนอย่างน้อย 5 ตัวอักษร'; return; }
   const ok=document.getElementById('dOk'); if(ok.disabled) return; ok.disabled=true;
   try{
     const r = await rpc('qa_report_decide', {p_pin:PIN, p_id:id, p_status:st, p_note:note, p_rule_text:rule});
