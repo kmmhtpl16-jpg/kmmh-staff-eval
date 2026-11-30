@@ -189,12 +189,15 @@ tr.clickable:hover td{background:#f8fafc}
       </div>
       <div class="toolbar">
         <div class="note" id="scanInfo"></div>
-        <button onclick="doPrint()">🖨️ พิมพ์ A4</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button onclick="openHoliday()">🏖️ วันหยุดร้าน</button>
+          <button onclick="doPrint()">🖨️ พิมพ์ A4</button>
+        </div>
       </div>
       <div class="legend" id="legend"></div>
       <div class="cal" id="cal"></div>
       <div class="box blue" id="nextBox" style="margin-top:10px"></div>
-      <p class="note" style="margin:6px 0 0">แตะที่วันเพื่อดูรายละเอียด สลับเวร หรือตั้งวันร้านปิด · กรอบเส้นประ = มีการสลับเวร</p>
+      <p class="note" style="margin:6px 0 0">แตะที่วันเพื่อดูรายละเอียด สลับเวร หรือตั้งวันร้านปิด · หยุดหลายวันติดกัน (เช่น ปีใหม่) กดปุ่ม 🏖️ วันหยุดร้าน · กรอบเส้นประ = มีการสลับเวร</p>
     </div>
   </div>
 
@@ -266,7 +269,7 @@ tr.clickable:hover td{background:#f8fafc}
         แตะที่วัน → สลับเวร → ใส่เหตุผล · ระบบจดว่าเดิมเป็นเวรใคร และแจ้ง Telegram ทันที · คิวของวันอื่นไม่เปลี่ยน
       </div>
       <div class="box">
-        <b>วันหยุด</b> — วันที่ตั้งไว้ในโปรแกรม payroll (เมนู ⚙️ วันหยุด) ระบบถือเป็นวันร้านปิดเองและเลื่อนคิวให้ · ร้านปิดเฉพาะกิจ ตั้งได้ในหน้านี้
+        <b>วันหยุด</b> — วันที่ตั้งไว้ในโปรแกรม payroll (เมนู ⚙️ วันหยุด) ระบบถือเป็นวันร้านปิดเองและเลื่อนคิวให้ · ร้านปิดเฉพาะกิจ ตั้งได้ในหน้านี้ · หยุดหลายวันติดกัน กดปุ่ม 🏖️ วันหยุดร้าน ใส่วันเริ่ม–วันสุดท้ายครั้งเดียว (ข้ามวันอาทิตย์เอง)
       </div>
     </div>
   </div>
@@ -312,6 +315,28 @@ tr.clickable:hover td{background:#f8fafc}
       <button onclick="closeModal('closeModal')">ยกเลิก</button>
       <button class="primary" onclick="doClose()">บันทึก</button>
     </div>
+  </div>
+</div>
+
+<!-- วันหยุดร้าน (ช่วงวัน) -->
+<div id="holModal" class="modal hide" onclick="if(event.target===this)closeModal('holModal')">
+  <div class="card">
+    <h2>🏖️ วันหยุดร้าน</h2>
+    <div class="note">ใส่วันแรกที่หยุด และวันสุดท้ายที่หยุด · ระบบข้ามวันอาทิตย์เอง · คิวเวรเลื่อนไปวันที่ร้านเปิด · เช้าวันหยุดไม่แจ้งเวร</div>
+    <div style="display:flex;gap:8px">
+      <div style="flex:1"><label>หยุดตั้งแต่</label><input type="date" id="holFrom" oninput="holPreview()"></div>
+      <div style="flex:1"><label>ถึงวันที่ (รวมวันนี้)</label><input type="date" id="holTo" oninput="holPreview()"></div>
+    </div>
+    <label>ชื่อวันหยุด</label>
+    <input id="holNote" placeholder="เช่น หยุดปีใหม่">
+    <div class="note" id="holPrev" style="margin-top:6px"></div>
+    <div class="err" id="holErr"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+      <button onclick="closeModal('holModal')">ปิด</button>
+      <button class="primary" id="holBtn" onclick="doHoliday()">บันทึกวันหยุด</button>
+    </div>
+    <h3 style="margin:14px 0 4px">วันหยุดที่ตั้งไว้</h3>
+    <div id="holList" class="note">กำลังโหลด…</div>
   </div>
 </div>
 
@@ -602,6 +627,67 @@ async function doOpen(date){
     closeModal('dayModal'); await reload();
     const d = DATA.days.find(x=>x.date===date);
     toast(d && d.closed ? 'วันนี้ยังปิดอยู่ เพราะตั้งเป็นวันหยุดในโปรแกรม payroll' : 'ยกเลิกวันร้านปิดแล้ว');
+  }catch(e){ toast(e.message); }
+}
+
+/* ───────── วันหยุดร้าน (ช่วงวัน) ───────── */
+function workdaysIn(from, to){ let n=0; for(let d=from; d<=to; d=addDays(d,1)){ if((new Date(d+'T00:00:00Z').getUTCDay()||7)!==7) n++; } return n; }
+function holPreview(){
+  const f=document.getElementById('holFrom').value, t=document.getElementById('holTo').value, p=document.getElementById('holPrev');
+  if(f && t && t>=f){ const n=workdaysIn(f,t); p.innerHTML='ร้านปิด <b>'+esc(thDate(f,true))+' – '+esc(thDate(t,true))+'</b> · ไม่มีเวร '+n+' วัน (ไม่นับวันอาทิตย์)'; }
+  else p.textContent='';
+}
+async function openHoliday(){
+  const tm = addDays(DATA.today, 1);
+  for(const id of ['holFrom','holTo']){ const el=document.getElementById(id); el.min=tm; el.value=''; }
+  document.getElementById('holNote').value='';
+  document.getElementById('holErr').textContent='';
+  holPreview();
+  document.getElementById('holModal').classList.remove('hide');
+  await loadHolList();
+}
+async function loadHolList(){
+  const box=document.getElementById('holList');
+  try{
+    const r = await rpc('duty_door_closed_list', {p_pin:PIN});
+    if(!r.ok){ box.textContent=r.error; return; }
+    // รวมวันที่ติดกัน (ข้ามวันอาทิตย์) และชื่อเดียวกัน เป็นช่วงเดียว
+    const ranges=[];
+    for(const x of r.days){
+      const last=ranges[ranges.length-1];
+      let gap = last ? addDays(last.to,1) : null;
+      if(gap && (new Date(gap+'T00:00:00Z').getUTCDay()||7)===7) gap=addDays(gap,1);
+      if(last && gap===x.date && last.note===x.note){ last.to=x.date; last.n++; }
+      else ranges.push({from:x.date, to:x.date, note:x.note, n:1});
+    }
+    box.innerHTML = ranges.length ? ranges.map((g,i)=>'<div class="slotbox" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div><b>'+esc(g.note||'ร้านปิด')+'</b><br>'+
+      esc(thDate(g.from,true))+(g.to!==g.from?' – '+esc(thDate(g.to,true)):'')+' <small>('+g.n+' วัน)</small></div>'+
+      '<button class="mini" style="padding:4px 10px;font-size:13px" onclick="cancelHol(\''+g.from+'\',\''+g.to+'\')">ยกเลิก</button></div>').join('')
+      : 'ยังไม่มีวันหยุดที่ตั้งไว้ล่วงหน้า';
+  }catch(e){ box.textContent=e.message; }
+}
+async function doHoliday(){
+  const f=document.getElementById('holFrom').value, t=document.getElementById('holTo').value||f;
+  const note=document.getElementById('holNote').value.trim();
+  const err=document.getElementById('holErr'); err.textContent='';
+  if(!f){ err.textContent='เลือกวันแรกที่หยุด'; return; }
+  if(note.length<2){ err.textContent='ใส่ชื่อวันหยุด เช่น "หยุดปีใหม่"'; return; }
+  const btn=document.getElementById('holBtn'); btn.disabled=true;
+  try{
+    const r = await rpc('duty_door_set_closed_range', {p_pin:PIN, p_from:f, p_to:t, p_closed:true, p_note:note});
+    if(!r.ok){ err.textContent=r.error; return; }
+    toast('ตั้งวันหยุดร้านแล้ว '+r.days+' วัน · คิวเลื่อนให้แล้ว');
+    document.getElementById('holFrom').value=''; document.getElementById('holTo').value=''; document.getElementById('holNote').value=''; holPreview();
+    await reload(); await loadHolList();
+  }catch(e){ err.textContent=e.message; }
+  finally{ btn.disabled=false; }
+}
+async function cancelHol(from, to){
+  if(!confirm('ยกเลิกวันหยุด '+thDate(from,true)+(to!==from?' – '+thDate(to,true):'')+' ?\nคิวเวรจะจัดใหม่ให้ร้านเปิดตามปกติ')) return;
+  try{
+    const r = await rpc('duty_door_set_closed_range', {p_pin:PIN, p_from:from, p_to:to, p_closed:false, p_note:null});
+    if(!r.ok){ toast(r.error); return; }
+    toast('ยกเลิกวันหยุดแล้ว'); await reload(); await loadHolList();
   }catch(e){ toast(e.message); }
 }
 
