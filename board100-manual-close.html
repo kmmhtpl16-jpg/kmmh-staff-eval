@@ -158,10 +158,21 @@ tr.clickable:hover td{background:#f8fafc}
 .lvstick{position:sticky;bottom:8px;z-index:5;box-shadow:0 4px 16px rgba(0,0,0,.15)}
 .lvsave{font-weight:700}
 .lv button.draft{outline:3px dashed #d97706;outline-offset:-3px}
+/* หน้าต่างดูรูป/คลิปในหน้าเดียวกัน (5 ธ.ค. 69) — ไม่เปิดแท็บใหม่ ปิดแล้วอยู่หน้าเดิม ไม่ต้องใส่รหัสใหม่ */
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;display:flex;
+  align-items:center;justify-content:center;padding:44px 8px 8px}
+#viewer.hide{display:none}
+#viewer video,#viewer img{max-width:100%;max-height:100%;border-radius:6px;background:#000}
+#viewer .vclose{position:absolute;top:8px;right:8px;font-size:18px;padding:6px 14px;border-radius:999px;
+  background:#fff;color:#111;border:0}
+.bellrow.go{cursor:pointer}
+.bellrow.go:hover{background:#f1f5f9}
+.box.case.flash{outline:3px solid #f59e0b;outline-offset:2px}
 </style>
 </head>
 <body>
 <div id="toast"></div>
+<div id="viewer" class="hide" onclick="if(event.target===this)closeViewer()"></div>
 
 <!-- ───────── ด่านใส่รหัส ───────── -->
 <div id="gate" class="wrap gate">
@@ -618,7 +629,11 @@ async function loadBell(){
   if(ROLE !== 'owner') return;
   try{
     const r = await rpc('board100_bell', {p_pin: PIN});
-    if(r && r.ok){ BELL = r; paintBell(); }
+    if(r && r.ok){
+      BELL = r; paintBell();
+      const panel = document.getElementById('bellPanel');
+      if(panel && !panel.classList.contains('hide')) paintBellPanel();
+    }
   }catch(e){ /* กระดิ่งพังไม่ควรทำให้ทั้งหน้าพัง */ }
 }
 
@@ -653,6 +668,35 @@ function bellSev(s){
   return s==='หนัก' ? '🔴' : s==='กลาง' ? '🟠' : s==='เบา' ? '🟡'
        : s==='ใหญ่' ? '🟢' : s==='บันทึกไว้' ? '⚪' : '🟢';
 }
+
+/* แตะรายการในกระดิ่ง → ไปที่เคสนั้นเลย (5 ธ.ค. 69)
+   เปลี่ยนงวดให้ถ้าเคสอยู่คนละงวด · ล้างช่องค้นหา/ตัวกรอง · เลื่อนไปที่เคสแล้วกระพริบกรอบ */
+async function goCase(id, period){
+  const sel = document.getElementById('period');
+  if(period && sel.value !== period){
+    if(![...sel.options].some(o=>o.value===period)){ toast('เคสนี้อยู่งวด '+period+' ซึ่งเก่าเกินกว่าที่หน้านี้เปิดได้'); return; }
+    sel.value = period;
+    await reload();
+    if(sel.value !== period) return;   /* ผู้ใช้ยกเลิกเพราะมีระดับขั้นที่ยังไม่บันทึก */
+  }
+  document.getElementById('caseSearch').value = '';
+  document.getElementById('caseOpenOnly').checked = false;
+  paintCaseList();
+  const btn = [...document.querySelectorAll('#tabs button')].find(b=>(b.getAttribute('onclick')||'').includes("'case'"));
+  showTab('case', btn);
+  const el = document.getElementById('case-'+id);
+  if(!el){ toast('ไม่พบเคสนี้ในงวด '+(period||'')); return; }
+  el.scrollIntoView({behavior:'smooth', block:'center'});
+  el.classList.add('flash');
+  setTimeout(()=>el.classList.remove('flash'), 3000);
+}
+
+/* กระดิ่งดึงใหม่เองทุก 1 นาทีขณะเปิดหน้าไว้ และทุกครั้งที่กลับมาที่หน้านี้
+   เดิมอัปเดตเฉพาะตอนเปิดหน้า — HR ลงเคสใหม่แล้วเจ้าของไม่เห็นจนกว่าจะรีเฟรช */
+setInterval(()=>{ if(PIN && ROLE==='owner' && document.visibilityState==='visible') loadBell(); }, 60000);
+document.addEventListener('visibilitychange', ()=>{
+  if(PIN && ROLE==='owner' && document.visibilityState==='visible') loadBell();
+});
 
 function paintBellPanel(){
   const b = BELL || {};
@@ -700,7 +744,7 @@ function paintBellPanel(){
   if(cfu.length){
     h += '<h3 style="margin-top:16px">เคสที่ถึงวันนัดติดตามผล <span class="pill warn">'+cfu.length+'</span></h3>' +
       '<p class="mini">บันทึกผลได้ที่แท็บบันทึกเคส — กดปุ่ม "บันทึกผลติดตาม" ในเคสนั้น</p>' +
-      cfu.map(f=>'<div class="bellrow'+(f.new?' new':' due')+'">'+
+      cfu.map(f=>'<div class="bellrow go'+(f.new?' new':' due')+'" onclick="goCase('+Number(f.id)+',\''+esc(f.period)+'\')">'+
         bellSev(f.severity)+' <b>'+esc(f.person)+'</b> · '+esc(f.label||'')+
         (f.new?' <span class="pill bad">ใหม่</span>':'')+
         '<div class="mini">งวด '+esc(f.period)+' · เรื่องเกิด '+esc(f.date)+
@@ -712,8 +756,8 @@ function paintBellPanel(){
   }
 
   if(cases.length){
-    h += '<h3 style="margin-top:16px">เคสที่คนอื่นบันทึก <span class="mini">ย้อนหลัง 60 วัน</span></h3>' +
-      cases.map(c=>'<div class="bellrow'+(c.new?' new':'')+'">'+
+    h += '<h3 style="margin-top:16px">เคสที่คนอื่นบันทึก <span class="mini">ย้อนหลัง 60 วัน · แตะรายการเพื่อเปิดเคสนั้น</span></h3>' +
+      cases.map(c=>'<div class="bellrow go'+(c.new?' new':'')+'" onclick="goCase('+Number(c.id)+',\''+esc(c.period)+'\')">'+
         bellSev(c.severity)+' <b>'+esc(c.person)+'</b> · '+esc(c.label||c.code||'')+
         ' <span class="pill">'+esc(c.kind)+'</span>'+
         (c.new?' <span class="pill bad">ใหม่</span>':'')+
@@ -916,13 +960,38 @@ async function uploadScan(file, person, kind){
   return {path: got.path, mime: file.type || null, size: file.size};
 }
 
+/* รูป jpg/png/webp และคลิป mp4 เปิดในหน้าต่างซ้อนบนหน้านี้ (5 ธ.ค. 69)
+   เดิมเปิดแท็บใหม่ — บนมือถือกดปิดแล้วหลุดออกจากโปรแกรม ต้องใส่รหัสใหม่
+   PDF และ heic ยังเปิดแท็บใหม่เหมือนเดิม (เบราว์เซอร์ส่วนใหญ่แสดงในหน้าไม่ได้)
+   ปุ่มย้อนกลับของมือถือ = ปิดหน้าต่างนี้ ไม่ออกจากหน้า */
+let VIEWER_OPEN = false;
 async function viewDoc(path){
+  const ext = String(path||'').split('.').pop().toLowerCase();
+  const kind = ext === 'mp4' ? 'video' : (['jpg','jpeg','png','webp'].includes(ext) ? 'img' : 'tab');
   try{
     toast('กำลังเปิดไฟล์…');
     const r = await docFn({action:'view', path});
-    window.open(r.url, '_blank', 'noopener');
+    if(kind === 'tab'){ window.open(r.url, '_blank', 'noopener'); return; }
+    const v = document.getElementById('viewer');
+    v.innerHTML = '<button class="vclose" onclick="closeViewer()">✕ ปิด</button>' +
+      (kind === 'video'
+        ? '<video src="'+r.url+'" controls autoplay playsinline preload="auto"></video>'
+        : '<img src="'+r.url+'" alt="">');
+    v.classList.remove('hide');
+    if(!VIEWER_OPEN){ history.pushState({kmmhViewer:1}, ''); }
+    VIEWER_OPEN = true;
   }catch(e){ toast(e.message); }
 }
+function closeViewer(fromBack){
+  if(!VIEWER_OPEN) return;
+  VIEWER_OPEN = false;
+  const v = document.getElementById('viewer');
+  const vid = v.querySelector('video'); if(vid){ try{ vid.pause(); }catch(e){} }
+  v.innerHTML = ''; v.classList.add('hide');
+  if(!fromBack && history.state && history.state.kmmhViewer) history.back();
+}
+window.addEventListener('popstate', () => { if(VIEWER_OPEN) closeViewer(true); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape') closeViewer(); });
 
 /* แนบไฟล์ให้เอกสารที่บันทึกไว้แล้ว — ใช้ได้ทั้งใบเตือนและบันทึกการพูดคุย */
 function pickFileFor(id, kind){
@@ -1407,7 +1476,7 @@ function paintCaseList(){
   oc.textContent = 'ยังไม่ปิด ' + nOpen + ' เคส';
 
   document.getElementById('caseList').innerHTML = list.length ? list.map(x=>
-    '<div class="box case'+caseStatusCls(x)+'" data-sv="'+esc(svClass(x))+'">'+
+    '<div class="box case'+caseStatusCls(x)+'" id="case-'+x.id+'" data-sv="'+esc(svClass(x))+'">'+
     '<div style="display:flex;gap:8px;align-items:flex-start">'+
       '<div class="bar sv-'+svClass(x)+'"></div><div style="flex:1;min-width:0">'+
       '<b>'+esc(x.person)+'</b> · '+esc(x.date||'')+
