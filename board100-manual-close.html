@@ -902,7 +902,9 @@ async function docFn(payload){
 
 async function uploadScan(file, person, kind){
   if(!file) return null;
-  if(file.size > 15*1024*1024) throw new Error('ไฟล์ใหญ่เกิน 15 MB — ถ่ายใหม่หรือลดความละเอียดลง');
+  const isVid = kind === 'case' && String(file.type||'').startsWith('video/');
+  if(isVid && file.size > 50*1024*1024) throw new Error('คลิปใหญ่เกิน 50 MB — ตัดให้สั้นลงก่อน');
+  if(!isVid && file.size > 15*1024*1024) throw new Error('ไฟล์ใหญ่เกิน 15 MB — ถ่ายใหม่หรือลดความละเอียดลง');
   const got = await docFn({action:'upload', kind: kind || 'notice', person, filename:file.name,
                            contentType:file.type, size:file.size});
   const put = await fetch(got.signedUrl, {
@@ -1697,29 +1699,33 @@ function caseDocsHtml(x, locked){
   let h = '';
   if(docs.length){
     h += '<div style="margin-top:6px"><span class="mini">📷 </span>'+
-      docs.map((d,i)=>'<button class="mini-btn" onclick="viewDoc(\''+d.path+'\')">รูป '+(i+1)+'</button>'+
+      docs.map((d,i)=>'<button class="mini-btn" onclick="viewDoc(\''+d.path+'\')">'+
+        (String(d.mime||'').startsWith('video/') ? '🎬 คลิป ' : 'รูป ')+(i+1)+'</button>'+
         (locked ? '' : '<button class="mini-btn danger" title="ลบรูปนี้" onclick="delCaseDoc('+d.id+')">✕</button>')
       ).join('')+'</div>';
   }
   if(!locked && docs.length < MAX_CASE_PHOTOS){
-    h += '<div style="margin-top:6px"><button class="mini-btn" onclick="addCasePhoto('+x.id+')">📷 เพิ่มรูป</button></div>';
+    h += '<div style="margin-top:6px"><button class="mini-btn" onclick="addCasePhoto('+x.id+')">📷 เพิ่มรูป / 🎬 คลิป</button></div>';
   }
   return h;
 }
 
-/* แนบรูปเพิ่มให้เคสที่บันทึกไปแล้ว */
+/* แนบรูปหรือคลิปวิดีโอเพิ่มให้เคสที่บันทึกไปแล้ว (คลิป mp4 ไม่เกิน 50 MB · เพิ่ม 5 ธ.ค. 69)
+   คลิปเก็บที่เดียวกับรูป เปิดดูได้เฉพาะคนที่มีรหัสเจ้าของ/HR ลิงก์หมดอายุใน 2 นาที
+   ใช้แทนการส่งคลิปกล้องวงจรปิดทางไลน์ */
 function addCasePhoto(caseId){
   const inp = document.createElement('input');
   inp.type = 'file';
-  inp.accept = 'image/jpeg,image/png,image/webp,image/heic';
+  inp.accept = 'image/jpeg,image/png,image/webp,image/heic,video/mp4';
   inp.onchange = async () => {
     const f = inp.files && inp.files[0]; if(!f) return;
+    const isVid = String(f.type||'').startsWith('video/');
     try{
-      toast('กำลังอัปรูป…');
+      toast(isVid ? 'กำลังอัปคลิป… (ไฟล์ใหญ่อาจใช้เวลาสักครู่ อย่าปิดหน้านี้)' : 'กำลังอัปรูป…');
       const up = await uploadScan(f, '', 'case');
       const a = await rpc('board100_case_attach',
         {p_pin:PIN, p_case_id:caseId, p_doc_path:up.path, p_doc_mime:up.mime, p_doc_size:up.size});
-      toast(a.ok ? 'แนบรูปแล้ว' : (a.error||'แนบไม่สำเร็จ'));
+      toast(a.ok ? (isVid ? 'แนบคลิปแล้ว' : 'แนบรูปแล้ว') : (a.error||'แนบไม่สำเร็จ'));
       reload();
     }catch(e){ toast(e.message); }
   };
